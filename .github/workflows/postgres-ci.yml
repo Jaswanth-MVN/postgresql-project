@@ -46,17 +46,81 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          for file in migrations/*.sql; do
-            echo "Executing: $file"
+          # Create migration tracking table before checking migrations
+          psql -h localhost -p 5432 \
+            -U postgres -d testdb \
+            -v ON_ERROR_STOP=1 <<'SQL'
 
-            psql \
-              -h localhost \
-              -p 5432 \
-              -U postgres \
-              -d testdb \
-              -v ON_ERROR_STOP=1 \
-              -f "$file"
+          CREATE TABLE IF NOT EXISTS public.schema_migrations (
+              version BIGINT PRIMARY KEY,
+              filename TEXT NOT NULL,
+              applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+
+          SQL
+
+          # Execute only pending migrations
+          for file in migrations/*.sql; do
+
+            filename=$(basename "$file")
+            version=${filename%%_*}
+
+            echo "Checking migration: $filename"
+
+            # Check whether migration was already applied
+            applied=$(psql -h localhost -p 5432 \
+              -U postgres -d testdb \
+              -tAc "SELECT EXISTS (
+                SELECT 1
+                FROM public.schema_migrations
+                WHERE version = $version
+              )")
+
+            if [ "$applied" = "t" ]; then
+              echo "Already applied: $filename"
+              continue
+            fi
+
+            echo "Applying migration: $filename"
+
+            # Execute migration and record it in one transaction
+            {
+              cat "$file"
+              printf "\nINSERT INTO public.schema_migrations (version, filename) VALUES (%s, '%s');\n" "$version" "$filename"
+            } | psql -h localhost -p 5432 \
+                -U postgres -d testdb \
+                -v ON_ERROR_STOP=1 \
+                -1
+
+            echo "Successfully applied: $filename"
+
           done
+#idempotency check
+      - name: Test Migration Idempotency
+        env:
+          PGPASSWORD: postgres
+        run: |
+          for file in migrations/*.sql; do
+            filename=$(basename "$file")
+            version=${filename%%_*}
+
+            applied=$(psql -h localhost -p 5432 \
+              -U postgres -d testdb \
+              -tAc "SELECT EXISTS (
+                SELECT 1
+                FROM public.schema_migrations
+                WHERE version = $version
+              )")
+
+            if [ "$applied" = "t" ]; then
+              echo "PASS: $filename already applied - skipping"
+            else
+              echo "FAIL: $filename was not recorded"
+              exit 1
+            fi
+          done
+
+          echo "Migration idempotency test successful"
 #rollback strategy for temp columns
       - name: Test Database Migration Rollback
         env:
@@ -111,7 +175,7 @@ jobs:
           $$;
 
           SQL
-
+      
 #verify the schema with the existing schema
       - name: Validate Database Schema
         env:
@@ -154,3 +218,241 @@ jobs:
         run: |
           psql -h localhost -U postgres -d testdb \
             -c "\dt"
+#staging the database before deploying
+  staging-simulation:
+    name: Staging Deployment Simulation
+    runs-on: ubuntu-latest
+
+    needs: test-database
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: stagedb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d stagedb"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL Client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Run Staging Migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5432 \
+            -U postgres -d stagedb \
+            -v ON_ERROR_STOP=1 <<'SQL'
+
+          CREATE TABLE IF NOT EXISTS public.schema_migrations (
+              version BIGINT PRIMARY KEY,
+              filename TEXT NOT NULL,
+              applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+
+          SQL
+
+          for file in migrations/*.sql; do
+            filename=$(basename "$file")
+            version=${filename%%_*}
+
+            applied=$(psql -h localhost -p 5432 \
+              -U postgres -d stagedb \
+              -tAc "SELECT EXISTS (
+                SELECT 1
+                FROM public.schema_migrations
+                WHERE version = $version
+              )")
+
+            if [ "$applied" = "t" ]; then
+              echo "Already applied: $filename"
+              continue
+            fi
+
+            echo "Deploying to staging: $filename"
+
+            {
+              cat "$file"
+              printf "\nINSERT INTO public.schema_migrations (version, filename) VALUES (%s, '%s');\n" \
+                "$version" "$filename"
+            } | psql -h localhost -p 5432 \
+                -U postgres -d stagedb \
+                -v ON_ERROR_STOP=1 \
+                -1
+
+          done
+
+      - name: Verify Staging Deployment
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5432 \
+            -U postgres -d stagedb \
+            -v ON_ERROR_STOP=1 <<'SQL'
+
+          SELECT current_database();
+
+          SELECT version, filename, applied_at
+          FROM public.schema_migrations
+          ORDER BY version;
+
+          SELECT to_regclass('public.employees');
+          SELECT to_regclass('public.departments');
+
+          SQL
+
+#production check if pushed to the main branch    
+  production-simulation:
+    name: Production Deployment Simulation
+    runs-on: ubuntu-latest
+
+    needs: staging-simulation
+
+    # Only simulate production deployment on pushes to main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: proddb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d proddb"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL Client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      # Take backup before applying migrations
+      - name: Backup Production Database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          pg_dump \
+            -h localhost \
+            -p 5432 \
+            -U postgres \
+            -d proddb \
+            -F c \
+            -f production_backup.dump
+
+          echo "Production backup created"
+
+      # Test that the backup can be restored
+      - name: Test Production Backup Restore
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h localhost -p 5432 \
+            -U postgres recovery_db
+
+          pg_restore \
+            -h localhost \
+            -p 5432 \
+            -U postgres \
+            -d recovery_db \
+            production_backup.dump
+
+          echo "Backup restore test completed"
+
+      # Deploy migrations to production simulation
+      - name: Run Production Migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5432 \
+            -U postgres -d proddb \
+            -v ON_ERROR_STOP=1 <<'SQL'
+
+          CREATE TABLE IF NOT EXISTS public.schema_migrations (
+              version BIGINT PRIMARY KEY,
+              filename TEXT NOT NULL,
+              applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+
+          SQL
+
+          for file in migrations/*.sql; do
+            filename=$(basename "$file")
+            version=${filename%%_*}
+
+            applied=$(psql -h localhost -p 5432 \
+              -U postgres -d proddb \
+              -tAc "SELECT EXISTS (
+                SELECT 1
+                FROM public.schema_migrations
+                WHERE version = $version
+              )")
+
+            if [ "$applied" = "t" ]; then
+              echo "Already applied: $filename"
+              continue
+            fi
+
+            echo "Deploying to production: $filename"
+
+            {
+              cat "$file"
+              printf "\nINSERT INTO public.schema_migrations (version, filename) VALUES (%s, '%s');\n" \
+                "$version" "$filename"
+            } | psql -h localhost -p 5432 \
+                -U postgres -d proddb \
+                -v ON_ERROR_STOP=1 \
+                -1
+
+          done
+
+      - name: Verify Production Deployment
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5432 \
+            -U postgres -d proddb \
+            -v ON_ERROR_STOP=1 <<'SQL'
+
+          SELECT current_database();
+
+          SELECT version, filename, applied_at
+          FROM public.schema_migrations
+          ORDER BY version;
+
+          DO $$
+          BEGIN
+            IF to_regclass('public.employees') IS NULL THEN
+              RAISE EXCEPTION 'Production employees table missing';
+            END IF;
+
+            IF to_regclass('public.departments') IS NULL THEN
+              RAISE EXCEPTION 'Production departments table missing';
+            END IF;
+
+            RAISE NOTICE 'Production deployment verification successful';
+          END
+          $$;
+
+          SQL
