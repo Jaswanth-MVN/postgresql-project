@@ -10,3 +10,12 @@ on:
  pull_request:
     branches:
       - main
+
+#create job for testing database
+jobs:
+  test-database:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Confirm runner
+        run: echo "PostgreSQL CI pipeline started"
