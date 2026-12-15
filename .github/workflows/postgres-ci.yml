@@ -1,1 +1,12 @@
+name: PostgreSQL CI Pipeline
 
+# define the push trigger
+on:
+  push:
+    branches:
+      - main
+
+# define the pull request trigger
+ pull_request:
+    branches:
+      - main
