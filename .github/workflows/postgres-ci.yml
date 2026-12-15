@@ -92,7 +92,6 @@ jobs:
           END
           $$;
           SQL
-
 #verifing and displaying the tables that which migrations are executed
       - name: Verify Database
         env:
