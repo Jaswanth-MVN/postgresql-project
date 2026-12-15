@@ -14,6 +14,7 @@ jobs:
   test-database:
     runs-on: ubuntu-latest
     
+#installing the postgres image with the credentials of the database
     services:
       postgres:
         image: postgres:17
@@ -23,7 +24,43 @@ jobs:
           POSTGRES_DB: testdb
         ports:
           - 5432:5432
-
+#check health of the database
+        options: >-
+          --health-cmd "pg_isready -U postgres -d testdb"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Confirm runner
         run: echo "PostgreSQL CI pipeline started"
+#downloading repository into the ubuntu runner
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+#installing postgres client
+      - name: Install PostgreSQL Client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+#running database migrations using for loop
+      - name: Run Database Migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          for file in migrations/*.sql; do
+            echo "Executing: $file"
+
+            psql \
+              -h localhost \
+              -p 5432 \
+              -U postgres \
+              -d testdb \
+              -v ON_ERROR_STOP=1 \
+              -f "$file"
+          done
+#verifing and displaying the tables that which migrations are executed
+      - name: Verify Database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d testdb \
+            -c "\dt"
