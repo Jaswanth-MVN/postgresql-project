@@ -1,0 +1,5 @@
+CREATE TABLE employees (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    employee_name TEXT NOT NULL,
+    salary NUMERIC(10,2)
+);
