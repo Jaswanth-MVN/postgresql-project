@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS public.schema_migrations (
+    version BIGINT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
