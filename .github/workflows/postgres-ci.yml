@@ -1,17 +1,15 @@
+
 name: PostgreSQL CI Pipeline
 
-# define the push trigger
 on:
   push:
     branches:
       - main
 
-# define the pull request trigger
- pull_request:
+  pull_request:
     branches:
       - main
 
-#create job for testing database
 jobs:
   test-database:
     runs-on: ubuntu-latest
