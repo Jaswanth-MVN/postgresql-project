@@ -57,6 +57,61 @@ jobs:
               -v ON_ERROR_STOP=1 \
               -f "$file"
           done
+#rollback strategy for temp columns
+      - name: Test Database Migration Rollback
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5432 \
+            -U postgres -d testdb \
+            -v ON_ERROR_STOP=1 <<'SQL'
+
+          -- Start transaction
+          BEGIN;
+
+          -- Add temporary column
+          ALTER TABLE public.employees
+          ADD COLUMN rollback_test TEXT;
+
+          -- Verify column exists
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1
+              FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'employees'
+                AND column_name = 'rollback_test'
+            ) THEN
+              RAISE EXCEPTION 'Test column was not created';
+            END IF;
+
+            RAISE NOTICE 'Temporary column creation passed';
+          END
+          $$;
+
+          -- Rollback changes
+          ROLLBACK;
+
+          -- Verify column was removed
+          DO $$
+          BEGIN
+            IF EXISTS (
+              SELECT 1
+              FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'employees'
+                AND column_name = 'rollback_test'
+            ) THEN
+              RAISE EXCEPTION 'Rollback failed: column still exists';
+            END IF;
+
+            RAISE NOTICE 'Migration rollback successful';
+          END
+          $$;
+
+          SQL
+
 #verify the schema with the existing schema
       - name: Validate Database Schema
         env:
