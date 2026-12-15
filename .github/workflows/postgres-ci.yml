@@ -57,6 +57,42 @@ jobs:
               -v ON_ERROR_STOP=1 \
               -f "$file"
           done
+#verify the schema with the existing schema
+      - name: Validate Database Schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5432 \
+            -U postgres -d testdb \
+            -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            -- Check employees table
+            IF to_regclass('public.employees') IS NULL THEN
+              RAISE EXCEPTION 'employees table is missing';
+            END IF;
+
+            -- Check departments table
+            IF to_regclass('public.departments') IS NULL THEN
+              RAISE EXCEPTION 'departments table is missing';
+            END IF;
+
+            -- Check employees columns
+            IF (
+              SELECT COUNT(*)
+              FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'employees'
+                AND column_name IN ('id', 'employee_name', 'salary')
+            ) <> 3 THEN
+              RAISE EXCEPTION 'Required employees columns are missing';
+            END IF;
+
+            RAISE NOTICE 'Database schema validation successful';
+          END
+          $$;
+          SQL
+
 #verifing and displaying the tables that which migrations are executed
       - name: Verify Database
         env:
