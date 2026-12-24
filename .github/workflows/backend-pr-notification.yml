@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Send PR Notification to Backend Lead
+      - name: Send PR-Raising Notification to Backend Lead
         uses: dawidd6/action-send-mail@v3
 
         with:
