@@ -9,39 +9,55 @@ on:
       - opened
       - reopened
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   notify-backend-lead:
+    name: Send PR-Raising Notification to Backend Lead
     runs-on: ubuntu-latest
 
     steps:
-      - name: Send PR-Raising Notification to Backend Lead
+      - name: Send Email Notification
         uses: dawidd6/action-send-mail@v3
 
         with:
-          server_address: smtp.gmail.com
+          # Zoho SMTP Configuration
+          server_address: ${{ secrets.ZOHO_SMTP_SERVER }}
           server_port: 465
           secure: true
 
-          username: ${{ secrets.EMAIL_USERNAME }}
-          password: ${{ secrets.EMAIL_PASSWORD }}
+          # Zoho Authentication
+          username: ${{ secrets.ZOHO_EMAIL_USERNAME }}
+          password: ${{ secrets.ZOHO_EMAIL_PASSWORD }}
 
-          from: ${{ secrets.EMAIL_USERNAME }}
+          # Sender and Receiver
+          from: ${{ secrets.ZOHO_EMAIL_USERNAME }}
           to: ${{ secrets.BACKEND_LEAD_EMAIL }}
 
+          # Email Subject
           subject: >
             Backend PR Review Required:
             ${{ github.event.pull_request.title }}
 
+          # Email Body
           body: |
             Hello Backend Lead,
 
             A new Backend Pull Request has been created.
 
-            Developer: ${{ github.event.pull_request.user.login }}
+            Developer:
+            ${{ github.event.pull_request.user.login }}
 
-            Repository: ${{ github.repository }}
+            Repository:
+            ${{ github.repository }}
 
-            PR Number: ${{ github.event.pull_request.number }}
+            PR Number:
+            ${{ github.event.pull_request.number }}
+
+            PR Title:
+            ${{ github.event.pull_request.title }}
 
             Source Branch:
             ${{ github.event.pull_request.head.ref }}
@@ -56,3 +72,7 @@ jobs:
             ${{ github.event.pull_request.html_url }}
 
             Thank you.
+
+          # Email Format
+          content_type: text/plain
+          priority: normal
