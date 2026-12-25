@@ -14,7 +14,7 @@ permissions:
   pull-requests: read
 
 jobs:
-  notify-Database-lead:
+  notify-database-lead:
     name: Send PR-Raising Notification to Database Lead
     runs-on: ubuntu-latest
 
@@ -32,14 +32,16 @@ jobs:
           username: ${{ secrets.ZOHO_EMAIL_USERNAME }}
           password: ${{ secrets.ZOHO_EMAIL_PASSWORD }}
 
-          # Email Details
+          # Sender and Receiver
           from: ${{ secrets.ZOHO_EMAIL_USERNAME }}
           to: ${{ secrets.DATABASE_LEAD_EMAIL }}
 
+          # Email Subject
           subject: >
             Database PR Review Required:
             ${{ github.event.pull_request.title }}
 
+          # Email Body
           body: |
             Hello Database Lead,
 
