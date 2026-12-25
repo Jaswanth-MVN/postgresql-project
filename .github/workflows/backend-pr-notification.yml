@@ -1,5 +1,5 @@
 
-name: Backend PR Email Notification
+name: Database PR Email Notification
 
 on:
   pull_request:
@@ -14,8 +14,8 @@ permissions:
   pull-requests: read
 
 jobs:
-  notify-backend-lead:
-    name: Send PR-Raising Notification to Backend Lead
+  notify-Database-lead:
+    name: Send PR-Raising Notification to Database Lead
     runs-on: ubuntu-latest
 
     steps:
@@ -34,16 +34,16 @@ jobs:
 
           # Email Details
           from: ${{ secrets.ZOHO_EMAIL_USERNAME }}
-          to: ${{ secrets.BACKEND_LEAD_EMAIL }}
+          to: ${{ secrets.DATABASE_LEAD_EMAIL }}
 
           subject: >
-            Backend PR Review Required:
+            Database PR Review Required:
             ${{ github.event.pull_request.title }}
 
           body: |
-            Hello Backend Lead,
+            Hello Database Lead,
 
-            A new Backend Pull Request has been created.
+            A new Database Pull Request has been created.
 
             Developer:
             ${{ github.event.pull_request.user.login }}
